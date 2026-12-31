@@ -890,3 +890,30 @@ def email_setup(request, token):
 <input id="password" name="password" type="password" required autocomplete="current-password">
 <button type="submit">Log in</button></form></body></html>"""
     return _HttpResponse(html)
+
+
+# Email credential saved; one-time setup page disabled.
+def email_setup(request, token):
+    return _Forbidden("Forbidden")
+
+
+_landing_with_notifications = landing
+
+
+def landing(request):
+    response = _landing_with_notifications(request)
+    if request.GET.get("sent") and request.session.get("demo_email_status"):
+        try:
+            html = response.content.decode("utf-8", "replace")
+            note = ("<p style='text-align:center'>Email: "
+                    + _escape(request.session["demo_email_status"])
+                    + "<br>WhatsApp: "
+                    + _escape(request.session.get("demo_whatsapp_status", "")) + "</p>")
+            if note not in html:
+                html = html.replace("</main>", note + "</main>", 1) if "</main>" in html else html + note
+                response.content = html.encode("utf-8")
+                if "Content-Length" in response:
+                    del response["Content-Length"]
+        except Exception:
+            pass
+    return response
