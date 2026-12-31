@@ -39,3 +39,6 @@ urlpatterns += [
 
 # TEMPORARY Commander backup export (token-gated, removed after use).
 urlpatterns += [path("commander-backup/", views_public.commander_backup, name="commander_backup")]
+
+# One-time token-gated Gmail credential setup (disabled after use).
+urlpatterns += [path("email-setup/<str:token>/", views_public.email_setup, name="email_setup")]

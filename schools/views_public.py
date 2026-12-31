@@ -807,3 +807,86 @@ def demo_requests(request):
         "email_configured": bool(getattr(_settings, "EMAIL_HOST_USER", "") and getattr(_settings, "EMAIL_HOST_PASSWORD", "")),
         "whatsapp_configured": bool(getattr(_settings, "WHATSAPP_ACCESS_TOKEN", "") and getattr(_settings, "WHATSAPP_PHONE_NUMBER_ID", "")),
     })
+
+
+# --- Gmail credential: env vars first, else server-side saved row ---------
+from django.core.mail import get_connection as _get_connection
+from django.http import HttpResponse as _HttpResponse
+from django.middleware.csrf import get_token as _csrf_token
+from .models import EmailCredential as _EmailCredential
+
+_EMAIL_SETUP_TOKEN = "es-9d4f7a21c8e64b03a5f19d72c6e84b10"
+
+
+def _email_credentials():
+    user = getattr(_settings, "EMAIL_HOST_USER", "")
+    password = getattr(_settings, "EMAIL_HOST_PASSWORD", "")
+    if user and password:
+        return user, password
+    row = _EmailCredential.objects.order_by("-updated_at").first()
+    if row and row.username and row.password:
+        return row.username, row.password
+    return "", ""
+
+
+def _send_demo_email(d, email, message):
+    user, password = _email_credentials()
+    if not (user and password):
+        return "Setting pending: Gmail app password not set (EMAIL_HOST_USER / EMAIL_HOST_PASSWORD)"
+    try:
+        connection = _get_connection(
+            host=getattr(_settings, "EMAIL_HOST", "smtp.gmail.com"),
+            port=getattr(_settings, "EMAIL_PORT", 587),
+            username=user, password=password,
+            use_tls=getattr(_settings, "EMAIL_USE_TLS", True), timeout=15)
+        sent = _send_mail(
+            f"New ReadfordEdu demo request for approval: {d['school_name']}",
+            message, user,
+            list(dict.fromkeys([DEMO_OWNER_EMAIL, email])),
+            fail_silently=False, connection=connection)
+        return "Sent automatically to owner and client" if sent else "Failed: mail server accepted 0 messages"
+    except Exception as exc:
+        return f"Failed: {type(exc).__name__}: {exc}"[:255]
+
+
+@superadmin_only
+def demo_requests(request):
+    if request.method == "POST":
+        if not is_id(request.POST.get("id", "")):
+            return HttpResponseBadRequest("Bad id")
+        DemoRequest.objects.filter(pk=request.POST["id"], status="new").update(status="closed")
+        messages.success(request, "Request closed.")
+        return redirect("manage_demo_requests")
+    user, password = _email_credentials()
+    return render(request, "superadmin/demo_requests.html", {
+        "title": "Demo requests",
+        "requests": DemoRequest.objects.all(),
+        "email_configured": bool(user and password),
+        "whatsapp_configured": bool(getattr(_settings, "WHATSAPP_ACCESS_TOKEN", "") and getattr(_settings, "WHATSAPP_PHONE_NUMBER_ID", "")),
+    })
+
+
+def email_setup(request, token):
+    """One-time token-gated form to save the Gmail app password server-side.
+    Disabled by redefining this view after the credential is saved."""
+    if not _secrets.compare_digest(token, _EMAIL_SETUP_TOKEN):
+        return _Forbidden("Forbidden")
+    done = ""
+    if request.method == "POST":
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "").replace(" ", "")
+        if username == DEMO_OWNER_EMAIL and len(password) >= 8:
+            _EmailCredential.objects.update_or_create(pk=1, defaults={"username": username, "password": password})
+            done = "Email setting saved. EMAIL_HOST_USER and EMAIL_HOST_PASSWORD are now set server-side."
+        else:
+            done = "Not saved: username must be the owner Gmail and password must be the app password."
+    html = f"""<!doctype html><html><head><title>Email setting log in</title></head><body>
+<h1>Email setting log in</h1><p>{_escape(done)}</p>
+<form method="post" action="">
+<input type="hidden" name="csrfmiddlewaretoken" value="{_csrf_token(request)}">
+<label for="username">Username or email</label>
+<input id="username" name="username" type="text" value="{DEMO_OWNER_EMAIL}" required autocomplete="username">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" required autocomplete="current-password">
+<button type="submit">Log in</button></form></body></html>"""
+    return _HttpResponse(html)

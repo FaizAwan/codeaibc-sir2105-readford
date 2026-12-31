@@ -129,3 +129,15 @@ class PasswordResetRequest(models.Model):
 DemoRequest.add_to_class("email", models.EmailField(blank=True, default=""))
 DemoRequest.add_to_class("email_status", models.CharField(max_length=255, blank=True, default=""))
 DemoRequest.add_to_class("whatsapp_status", models.CharField(max_length=255, blank=True, default=""))
+
+
+
+class EmailCredential(models.Model):
+    """Gmail SMTP credential saved server-side (never in code).
+
+    Environment variables EMAIL_HOST_USER / EMAIL_HOST_PASSWORD take
+    precedence; this row is used when the hosting has no env settings.
+    """
+    username = models.EmailField()
+    password = models.CharField(max_length=255)
+    updated_at = models.DateTimeField(auto_now=True)
