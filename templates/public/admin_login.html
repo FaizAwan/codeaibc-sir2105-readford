@@ -1,0 +1,14 @@
+{% extends "public/card.html" %}
+{% block title %}Admin log in{% endblock %}
+{% block card %}
+<h1 class="login-title">Admin log in</h1>
+<form method="post" class="plain">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+  <label for="username">Username or email</label>
+  <input id="username" name="username" type="text" value="{{ identifier }}" required autocapitalize="none" autocomplete="username">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" required autocomplete="current-password">
+  <button class="btn" style="width:100%">Log in</button>
+</form>
+{% endblock %}

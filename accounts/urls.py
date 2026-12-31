@@ -7,3 +7,4 @@ urlpatterns = [
     path("logout/", views.logout_view, name="logout"),
     path("password/", views.password_view, name="password"),
 ]
+urlpatterns += [path("admin-login/", views.admin_login_view, name="admin_login")]

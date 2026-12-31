@@ -76,3 +76,28 @@ def login_view(request):
             else:
                 ctx["error"] = "Login details are not correct."
     return render(request, "public/login.html", ctx)
+
+
+# Admin-only login with a plain username/password form (no school code),
+# so saved logins and password managers recognize it.
+def admin_login_view(request):
+    if request.user.is_authenticated:
+        return redirect(home_url(request.user))
+    ctx = {"next": request.POST.get("next") or request.GET.get("next", "")}
+    if request.method == "POST":
+        identifier = request.POST.get("username", "")
+        ctx["identifier"] = identifier
+        try:
+            user = login_user(request, identifier, request.POST.get("password", ""), "")
+        except TooManyTries:
+            ctx["error"] = "Too many tries. Please wait 15 minutes and try again."
+        else:
+            if user and user.school and user.school.is_closed:
+                ctx["error"] = "This school's account is paused. Please contact ReadfordEdu."
+            elif user:
+                login(request, user)
+                safe = url_has_allowed_host_and_scheme(ctx["next"], {request.get_host()}, request.is_secure())
+                return redirect(ctx["next"] if ctx["next"] and safe else home_url(user))
+            else:
+                ctx["error"] = "Login details are not correct."
+    return render(request, "public/admin_login.html", ctx)
