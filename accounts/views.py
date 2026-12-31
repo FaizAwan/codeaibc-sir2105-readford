@@ -50,3 +50,29 @@ def password_view(request):
         messages.success(request, "Your password has been changed.")
         return redirect(home_url(user))
     return render(request, "public/password.html", {"form": form})
+
+
+# Standard username/password field names so password managers and saved
+# logins recognize the form; old identifier/secret names still work.
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect(home_url(request.user))
+    ctx = {"next": request.POST.get("next") or request.GET.get("next", "")}
+    if request.method == "POST":
+        identifier = request.POST.get("username") or request.POST.get("identifier", "")
+        secret = request.POST.get("password") or request.POST.get("secret", "")
+        ctx |= {"identifier": identifier, "school_code": request.POST.get("school_code", "")}
+        try:
+            user = login_user(request, identifier, secret, ctx["school_code"])
+        except TooManyTries:
+            ctx["error"] = "Too many tries. Please wait 15 minutes and try again."
+        else:
+            if user and user.school and user.school.is_closed:
+                ctx["error"] = "This school's account is paused. Please contact ReadfordEdu."
+            elif user:
+                login(request, user)
+                safe = url_has_allowed_host_and_scheme(ctx["next"], {request.get_host()}, request.is_secure())
+                return redirect(ctx["next"] if ctx["next"] and safe else home_url(user))
+            else:
+                ctx["error"] = "Login details are not correct."
+    return render(request, "public/login.html", ctx)

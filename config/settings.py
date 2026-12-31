@@ -173,3 +173,25 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or DEMO_OWNER_EMAIL)
+
+
+# ---------- Automatic demo-request notifications ----------
+# Set these in the server environment (or .env on the server), NEVER in code:
+#   EMAIL_HOST_USER=aibcsuleman2105@gmail.com
+#   EMAIL_HOST_PASSWORD=<Gmail app password>
+#   WHATSAPP_ACCESS_TOKEN=<WhatsApp Business Cloud API token>
+#   WHATSAPP_PHONE_NUMBER_ID=<WhatsApp Business phone number ID>
+# Optional: WHATSAPP_TEMPLATE_NAME=<approved template name> and
+# WHATSAPP_TEMPLATE_LANGUAGE=en (needed to message clients outside the
+# 24-hour WhatsApp window; template body params: school, WhatsApp, email,
+# classes). Aliases GMAIL_USER / GMAIL_APP_PASSWORD are also accepted.
+if not EMAIL_HOST_USER:
+    EMAIL_HOST_USER = os.environ.get("GMAIL_USER", "")
+if not EMAIL_HOST_PASSWORD:
+    EMAIL_HOST_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or DEMO_OWNER_EMAIL)
+WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_TEMPLATE_NAME = os.environ.get("WHATSAPP_TEMPLATE_NAME", "")
+WHATSAPP_TEMPLATE_LANGUAGE = os.environ.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
+WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v21.0")

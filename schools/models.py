@@ -121,3 +121,11 @@ class PasswordResetRequest(models.Model):
 
     def __str__(self):
         return f"Password reset for {self.username_or_email}"
+
+
+# Demo request auto-notification: client email plus delivery status shown
+# in the super admin, so it is clear whether email/WhatsApp went out or a
+# setting (Gmail app password / WhatsApp token) is still pending.
+DemoRequest.add_to_class("email", models.EmailField(blank=True, default=""))
+DemoRequest.add_to_class("email_status", models.CharField(max_length=255, blank=True, default=""))
+DemoRequest.add_to_class("whatsapp_status", models.CharField(max_length=255, blank=True, default=""))

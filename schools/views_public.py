@@ -645,3 +645,165 @@ def landing(request):
     if "Content-Length" in response:
         del response["Content-Length"]
     return response
+
+
+# --- Automatic demo notifications: Gmail SMTP + WhatsApp Cloud API --------
+# No client button press needed. Secrets come only from environment
+# variables (see config/settings.py). If a setting is missing or sending
+# fails, the request is still saved and the status is shown in super admin.
+import json as _json
+import urllib.request as _urlrequest
+import urllib.error as _urlerror
+
+
+def _pk_whatsapp(number):
+    digits = _re.sub(r"\D", "", number or "")
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("0"):
+        digits = "92" + digits[1:]
+    elif digits.startswith("3") and len(digits) == 10:
+        digits = "92" + digits
+    return digits
+
+
+def _send_demo_email(d, email, message):
+    if not (getattr(_settings, "EMAIL_HOST_USER", "") and getattr(_settings, "EMAIL_HOST_PASSWORD", "")):
+        return "Setting pending: Gmail app password not set (EMAIL_HOST_USER / EMAIL_HOST_PASSWORD)"
+    try:
+        sent = _send_mail(
+            f"New ReadfordEdu demo request for approval: {d['school_name']}",
+            message,
+            getattr(_settings, "DEFAULT_FROM_EMAIL", DEMO_OWNER_EMAIL),
+            list(dict.fromkeys([DEMO_OWNER_EMAIL, email])),
+            fail_silently=False,
+        )
+        return f"Sent automatically to owner and client" if sent else "Failed: mail server accepted 0 messages"
+    except Exception as exc:
+        return f"Failed: {type(exc).__name__}: {exc}"[:255]
+
+
+def _whatsapp_one(to, d, email, message):
+    token = getattr(_settings, "WHATSAPP_ACCESS_TOKEN", "")
+    phone_id = getattr(_settings, "WHATSAPP_PHONE_NUMBER_ID", "")
+    version = getattr(_settings, "WHATSAPP_API_VERSION", "v21.0")
+    template = getattr(_settings, "WHATSAPP_TEMPLATE_NAME", "")
+    if template:
+        payload = {"messaging_product": "whatsapp", "to": to, "type": "template",
+                   "template": {"name": template,
+                                "language": {"code": getattr(_settings, "WHATSAPP_TEMPLATE_LANGUAGE", "en")},
+                                "components": [{"type": "body", "parameters": [
+                                    {"type": "text", "text": str(x)} for x in
+                                    (d["school_name"], d["whatsapp"], email, d["classes"])]}]}}
+    else:
+        payload = {"messaging_product": "whatsapp", "to": to, "type": "text",
+                   "text": {"body": message}}
+    req = _urlrequest.Request(
+        f"https://graph.facebook.com/{version}/{phone_id}/messages",
+        data=_json.dumps(payload).encode(), method="POST",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with _urlrequest.urlopen(req, timeout=15) as resp:
+        return resp.status
+
+
+def _send_demo_whatsapp(d, email, message):
+    if not (getattr(_settings, "WHATSAPP_ACCESS_TOKEN", "") and getattr(_settings, "WHATSAPP_PHONE_NUMBER_ID", "")):
+        return "Setting pending: WhatsApp token / phone number ID not set (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)"
+    results = []
+    for label, number in (("owner", DEMO_OWNER_WHATSAPP), ("client", _pk_whatsapp(d["whatsapp"]))):
+        try:
+            _whatsapp_one(number, d, email, message)
+            results.append(f"{label}: sent")
+        except _urlerror.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:120]
+            results.append(f"{label}: failed HTTP {exc.code} {detail}")
+        except Exception as exc:
+            results.append(f"{label}: failed {type(exc).__name__}: {exc}")
+    return "; ".join(results)[:255]
+
+
+def landing(request):
+    form, sent = DemoRequestForm(), request.GET.get("sent", "")[:150]
+    email_value, email_error = "", ""
+    if request.method == "POST":
+        if request.POST.get("website"):
+            return redirect("/")
+        form = DemoRequestForm(request.POST)
+        email_value = request.POST.get("email", "").strip()[:254]
+        try:
+            _validate_email(email_value)
+        except _ValidationError:
+            email_error = "Please enter a valid email address so we can send you a copy."
+        if form.is_valid() and not email_error:
+            d = form.cleaned_data
+            obj, _created = DemoRequest.objects.update_or_create(
+                whatsapp=d["whatsapp"], status="new",
+                defaults={"school_name": d["school_name"], "classes": d["classes"], "email": email_value})
+            message = _demo_message(d, email_value)
+            obj.email_status = _send_demo_email(d, email_value, message)
+            obj.whatsapp_status = _send_demo_whatsapp(d, email_value, message)
+            obj.save(update_fields=["email", "email_status", "whatsapp_status"])
+            request.session["demo_school"] = d["school_name"]
+            request.session["demo_email"] = email_value
+            request.session["demo_email_status"] = obj.email_status
+            request.session["demo_whatsapp_status"] = obj.whatsapp_status
+            return redirect("/?sent=1#demo")
+    response = render(request, "public/landing.html", {
+        "form": form, "shelf": _public_shelf(), "plans": Plan.objects.all(),
+        "sent": request.session.get("demo_school") if sent else None,
+        "home": home_url(request.user) if request.user.is_authenticated else None,
+    })
+    html = response.content.decode("utf-8", "replace")
+    if sent and request.session.get("demo_school"):
+        school = _escape(request.session.get("demo_school", ""))
+        email = _escape(request.session.get("demo_email", ""))
+        card = (
+            '<section style="max-width:720px;margin:24px auto;padding:28px;'
+            'border:2px solid #0b7a55;border-radius:18px;background:#ecfdf5;'
+            'text-align:center;font-size:1.05rem">'
+            '<h2 style="margin:0 0 10px">Thank you so much! Shukriya!</h2>'
+            f'<p>Your free demo request for <strong>{school}</strong> has been '
+            'received and sent for approval. The same details are being sent '
+            f'automatically to our team and to <strong>{email}</strong> by '
+            'email and WhatsApp. You do not need to press anything else.</p>'
+            '<p>We will contact you very soon, In Sha Allah.</p></section>'
+        )
+        html = html.replace("</main>", card + "</main>", 1) if "</main>" in html else html + card
+    elif 'name="email"' not in html:
+        error = f'<p role="alert" style="color:#b91c1c">{_escape(email_error)}</p>' if email_error else ""
+        field = (
+            error
+            + '<label>Email address '
+            + f'<input type="email" name="email" required maxlength="254" value="{_escape(email_value)}" '
+            + 'placeholder="you@example.com" autocomplete="email"></label>'
+            + '<p>We automatically email and WhatsApp the same demo request copy to you and to our team for approval.</p>'
+        )
+        match = _re.search(r"<label[^>]*>(?:(?!</label>).)*?WhatsApp number", html, _re.S)
+        if match:
+            html = html[:match.start()] + field + html[match.start():]
+        elif "</form>" in html:
+            html = html.replace("</form>", field + "</form>", 1)
+        html = html.replace(
+            "We reply on WhatsApp. No spam, no obligation.",
+            "Thank you! Details go automatically to you and our team by email and WhatsApp. No spam, no obligation.",
+        )
+    response.content = html.encode("utf-8")
+    if "Content-Length" in response:
+        del response["Content-Length"]
+    return response
+
+
+@superadmin_only
+def demo_requests(request):
+    if request.method == "POST":
+        if not is_id(request.POST.get("id", "")):
+            return HttpResponseBadRequest("Bad id")
+        DemoRequest.objects.filter(pk=request.POST["id"], status="new").update(status="closed")
+        messages.success(request, "Request closed.")
+        return redirect("manage_demo_requests")
+    return render(request, "superadmin/demo_requests.html", {
+        "title": "Demo requests",
+        "requests": DemoRequest.objects.all(),
+        "email_configured": bool(getattr(_settings, "EMAIL_HOST_USER", "") and getattr(_settings, "EMAIL_HOST_PASSWORD", "")),
+        "whatsapp_configured": bool(getattr(_settings, "WHATSAPP_ACCESS_TOKEN", "") and getattr(_settings, "WHATSAPP_PHONE_NUMBER_ID", "")),
+    })
